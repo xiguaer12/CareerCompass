@@ -6,12 +6,21 @@ import { PieChart, LineChart, RadarChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, RadarComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import {
+  clearLegacyReportCache,
+  clearAuthSession,
+  fetchCurrentUser,
   getAdminSnapshot,
   getContentList,
   getDashboardData,
   getHomeData,
   getLocalReportHistory,
   getReport,
+  getReportHistory,
+  getStoredUser,
+  hasStoredAuthToken,
+  loginUser,
+  logoutUser,
+  registerUser,
   submitAssessment,
 } from './api';
 
@@ -53,6 +62,31 @@ const assessmentSliders = [
 ];
 
 function App() {
+  const [currentUser, setCurrentUser] = useState(getStoredUser());
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    clearLegacyReportCache();
+
+    if (!hasStoredAuthToken()) {
+      setAuthReady(true);
+      return;
+    }
+
+    fetchCurrentUser()
+      .then((user) => setCurrentUser(user))
+      .catch(() => {
+        clearAuthSession();
+        setCurrentUser(null);
+      })
+      .finally(() => setAuthReady(true));
+  }, []);
+
+  async function handleLogout() {
+    await logoutUser();
+    setCurrentUser(null);
+  }
+
   return (
     <div className="shell">
       <header className="topbar">
@@ -72,6 +106,18 @@ function App() {
           <NavLink to="/dashboard">数据看板</NavLink>
           <NavLink to="/history">报告历史</NavLink>
           <NavLink to="/admin">后台概览</NavLink>
+          {authReady && currentUser ? (
+            <>
+              <span className="nav-user">{currentUser.nickname}</span>
+              <button className="button secondary nav-button" type="button" onClick={handleLogout}>
+                退出登录
+              </button>
+            </>
+          ) : (
+            authReady && (
+              <NavLink to="/auth">登录 / 注册</NavLink>
+            )
+          )}
         </nav>
       </header>
 
@@ -80,9 +126,10 @@ function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/track/:trackKey" element={<TrackPage />} />
           <Route path="/assessment" element={<AssessmentPage />} />
-          <Route path="/report/:reportId" element={<ReportPage />} />
+          <Route path="/report/:reportId" element={<ReportPage currentUser={currentUser} />} />
           <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/history" element={<HistoryPage currentUser={currentUser} />} />
+          <Route path="/auth" element={<AuthPage currentUser={currentUser} onAuthSuccess={setCurrentUser} />} />
           <Route path="/admin" element={<AdminPage />} />
         </Routes>
       </main>
@@ -325,7 +372,7 @@ function AssessmentPage() {
       </div>
 
       <div className="panel">
-        <SectionHead title="你将得到什么" description="这套结果不是一句建议，而是一套决策辅助包。" />
+        <SectionHead title="你将得到什么" description="登录后，报告会自动归档到账号里，方便跨设备回看。" />
         <div className="feature-list">
           <div>
             <strong>主推 + 备选</strong>
@@ -339,21 +386,46 @@ function AssessmentPage() {
             <strong>30 天行动计划</strong>
             <span>结果会直接拆成四周任务，而不是停在“建议”层面。</span>
           </div>
+          <div>
+            <strong>账号历史同步</strong>
+            <span>登录后生成的报告会进入你的账号历史，而不只保存在当前浏览器。</span>
+          </div>
         </div>
       </div>
     </section>
   );
 }
 
-function ReportPage() {
+function ReportPage({ currentUser }) {
   const { reportId } = useParams();
   const [report, setReport] = useState(null);
   const [history, setHistory] = useState([]);
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
-    getReport(reportId).then(setReport);
-    setHistory(getLocalReportHistory());
-  }, [reportId]);
+    let cancelled = false;
+
+    async function load() {
+      const [reportData, historyData] = await Promise.all([
+        getReport(reportId),
+        currentUser ? getReportHistory().catch(() => []) : Promise.resolve(getLocalReportHistory()),
+      ]);
+
+      if (cancelled) {
+        return;
+      }
+
+      setReport(reportData);
+      setHistory(historyData);
+      setMissing(!reportData);
+    }
+
+    load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, reportId]);
 
   const chartOption = useMemo(() => {
     if (!report) {
@@ -384,8 +456,16 @@ function ReportPage() {
     };
   }, [report]);
 
-  if (!report) {
+  if (!report && !missing) {
     return <section className="panel">正在加载 V2 报告...</section>;
+  }
+
+  if (missing) {
+    return (
+      <section className="panel">
+        <SectionHead title="报告不存在或无权访问" description="如果这是登录后生成的报告，请先确认你当前登录的是生成该报告的账号。" />
+      </section>
+    );
   }
 
   return (
@@ -507,7 +587,10 @@ function ReportPage() {
         </div>
 
         <div className="panel">
-          <SectionHead title="最近报告" description="匿名模式下，最近报告保存在当前浏览器本地，适合回看你的判断变化。" />
+          <SectionHead
+            title="最近报告"
+            description={currentUser ? '登录后生成的报告会归档到账号下，这里展示的是你的最近历史。' : '当前为匿名模式，最近报告仅保存在当前浏览器。'}
+          />
           <div className="history-list">
             {history.length === 0 ? (
               <div className="note-panel">还没有历史报告。先完成一次职业评估。</div>
@@ -608,18 +691,53 @@ function DashboardPage() {
   );
 }
 
-function HistoryPage() {
+function HistoryPage({ currentUser }) {
   const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(Boolean(currentUser));
 
   useEffect(() => {
-    setHistory(getLocalReportHistory());
-  }, []);
+    let cancelled = false;
+
+    async function load() {
+      if (!currentUser) {
+        setHistory(getLocalReportHistory());
+        setLoading(false);
+        return;
+      }
+
+      const items = await getReportHistory().catch(() => []);
+      if (!cancelled) {
+        setHistory(items);
+        setLoading(false);
+      }
+    }
+
+    load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser]);
 
   return (
     <section className="panel">
-      <SectionHead title="报告历史" description="当前为匿名模式，因此历史报告仅保存在当前浏览器。后续如果接入账号体系，可以升级为跨设备同步。" />
+      <SectionHead
+        title="报告历史"
+        description={currentUser ? '这里展示当前账号下的历史报告，你在不同设备登录后也可以继续回看。' : '当前未登录，因此这里只能展示当前浏览器里的匿名历史。登录后可以把后续报告归档到账号。'}
+      />
+      {!currentUser && (
+        <div className="note-panel auth-callout">
+          <strong>想要跨设备同步报告？</strong>
+          <p>先去登录或注册账号，之后新生成的报告就会自动写入账号历史。</p>
+          <NavLink className="button primary inline-button" to="/auth">
+            去登录 / 注册
+          </NavLink>
+        </div>
+      )}
       <div className="history-list">
-        {history.length === 0 ? (
+        {loading ? (
+          <div className="note-panel">正在加载你的报告历史...</div>
+        ) : history.length === 0 ? (
           <div className="note-panel">还没有历史报告。先去完成一次职业评估。</div>
         ) : (
           history.map((item) => (
@@ -632,6 +750,107 @@ function HistoryPage() {
             </NavLink>
           ))
         )}
+      </div>
+    </section>
+  );
+}
+
+function AuthPage({ currentUser, onAuthSuccess }) {
+  const navigate = useNavigate();
+  const [mode, setMode] = useState('login');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({
+    nickname: '',
+    email: '',
+    password: '',
+  });
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+
+    try {
+      const session =
+        mode === 'register'
+          ? await registerUser(form)
+          : await loginUser({ email: form.email, password: form.password });
+      onAuthSuccess(session.user);
+      navigate('/history');
+    } catch (submitError) {
+      setError(mode === 'register' ? '注册失败，请检查邮箱是否已被使用。' : '登录失败，请检查邮箱和密码。');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (currentUser) {
+    return (
+      <section className="panel">
+        <SectionHead title="你已经登录" description={`当前账号：${currentUser.nickname}（${currentUser.email}）`} />
+        <div className="cta-row">
+          <NavLink className="button primary" to="/history">
+            查看账号历史
+          </NavLink>
+          <NavLink className="button secondary" to="/assessment">
+            继续做评估
+          </NavLink>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="grid auth-layout">
+      <div className="panel">
+        <SectionHead title="账号中心" description="注册后，新的职业评估报告会自动归档到你的账号，方便跨设备查看和回看决策变化。" />
+        <div className="tab-row">
+          <button className={`tab-button ${mode === 'login' ? 'is-active' : ''}`} type="button" onClick={() => setMode('login')}>
+            登录
+          </button>
+          <button className={`tab-button ${mode === 'register' ? 'is-active' : ''}`} type="button" onClick={() => setMode('register')}>
+            注册
+          </button>
+        </div>
+        <form className="assessment-form" onSubmit={handleSubmit}>
+          {mode === 'register' && (
+            <label>
+              <span>昵称</span>
+              <input value={form.nickname} onChange={(event) => setForm({ ...form, nickname: event.target.value })} />
+            </label>
+          )}
+          <label>
+            <span>邮箱</span>
+            <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+          </label>
+          <label>
+            <span>密码</span>
+            <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+          </label>
+          {error && <div className="form-error">{error}</div>}
+          <button className="button primary" type="submit" disabled={submitting}>
+            {submitting ? '提交中...' : mode === 'register' ? '创建账号' : '登录'}
+          </button>
+        </form>
+      </div>
+
+      <div className="panel">
+        <SectionHead title="登录后会发生什么" description="这轮升级先把最关键的账号闭环补上，让报告真正变成长期资产。" />
+        <div className="feature-list">
+          <div>
+            <strong>报告归档</strong>
+            <span>登录后生成的测评报告会写入账号历史，而不只存在当前浏览器。</span>
+          </div>
+          <div>
+            <strong>跨设备查看</strong>
+            <span>同一账号在不同电脑登录后，都能看到自己的最近报告。</span>
+          </div>
+          <div>
+            <strong>便于后续扩展</strong>
+            <span>后面可以在这个基础上继续接收藏、个人偏好和后台权限。</span>
+          </div>
+        </div>
       </div>
     </section>
   );

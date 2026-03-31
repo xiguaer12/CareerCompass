@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 public class AssessmentResult {
     @TableId(type = IdType.AUTO)
     private Long id;
+    private Long userId;
     private String reportCode;
     private String majorCategory;
     private String schoolTier;
@@ -32,4 +33,3 @@ public class AssessmentResult {
     private String narrative;
     private LocalDateTime createdAt;
 }
-

@@ -1,5 +1,23 @@
 SET NAMES utf8mb4;
 
+CREATE TABLE IF NOT EXISTS app_user (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    nickname VARCHAR(64) NOT NULL,
+    role VARCHAR(16) NOT NULL DEFAULT 'USER',
+    created_at DATETIME NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_session (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    token VARCHAR(128) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL,
+    expires_at DATETIME NOT NULL,
+    CONSTRAINT fk_auth_user FOREIGN KEY (user_id) REFERENCES app_user (id)
+);
+
 CREATE TABLE IF NOT EXISTS content_source (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     name VARCHAR(100) NOT NULL,
@@ -52,6 +70,7 @@ CREATE TABLE IF NOT EXISTS rule_config (
 
 CREATE TABLE IF NOT EXISTS assessment_result (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT,
     report_code VARCHAR(64) NOT NULL,
     major_category VARCHAR(32) NOT NULL,
     school_tier VARCHAR(32) NOT NULL,
@@ -70,5 +89,6 @@ CREATE TABLE IF NOT EXISTS assessment_result (
     reasons_json TEXT NOT NULL,
     action_plan_json TEXT NOT NULL,
     narrative TEXT NOT NULL,
-    created_at DATETIME NOT NULL
+    created_at DATETIME NOT NULL,
+    CONSTRAINT fk_assessment_user FOREIGN KEY (user_id) REFERENCES app_user (id)
 );

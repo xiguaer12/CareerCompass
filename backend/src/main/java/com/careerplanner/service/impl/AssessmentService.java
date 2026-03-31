@@ -1,9 +1,11 @@
 package com.careerplanner.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.careerplanner.ai.ReportComposer;
 import com.careerplanner.dto.AssessmentReportResponse;
 import com.careerplanner.dto.AssessmentSubmitRequest;
 import com.careerplanner.dto.PlanWeekItem;
+import com.careerplanner.dto.ReportHistoryItem;
 import com.careerplanner.dto.TrackComparisonItem;
 import com.careerplanner.entity.AssessmentResult;
 import com.careerplanner.mapper.AssessmentResultMapper;
@@ -11,6 +13,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -38,7 +42,7 @@ public class AssessmentService {
         this.objectMapper = objectMapper;
     }
 
-    public AssessmentReportResponse submit(AssessmentSubmitRequest request) {
+    public AssessmentReportResponse submit(AssessmentSubmitRequest request, Long userId) {
         Map<String, Integer> scores = calculateScores(request);
         String recommendation = topTrack(scores, 0);
         String secondaryRecommendation = topTrack(scores, 1);
@@ -47,6 +51,7 @@ public class AssessmentService {
         String narrative = reportComposer.compose(recommendation, secondaryRecommendation, request, reasons);
 
         AssessmentResult entity = new AssessmentResult();
+        entity.setUserId(userId);
         entity.setReportCode("RPT-" + System.currentTimeMillis());
         entity.setMajorCategory(request.majorCategory());
         entity.setSchoolTier(request.schoolTier());
@@ -71,9 +76,26 @@ public class AssessmentService {
         return toResponse(entity);
     }
 
-    public AssessmentReportResponse getReport(Long id) {
+    public AssessmentReportResponse getReport(Long id, Long viewerUserId) {
         AssessmentResult result = assessmentResultMapper.selectById(id);
-        return result == null ? null : toResponse(result);
+        if (result == null) {
+            return null;
+        }
+        if (result.getUserId() != null && !result.getUserId().equals(viewerUserId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "report not found");
+        }
+        return toResponse(result);
+    }
+
+    public List<ReportHistoryItem> listHistory(Long userId) {
+        return assessmentResultMapper.selectList(new LambdaQueryWrapper<AssessmentResult>()
+                        .eq(AssessmentResult::getUserId, userId)
+                        .orderByDesc(AssessmentResult::getCreatedAt)
+                        .orderByDesc(AssessmentResult::getId)
+                        .last("limit 12"))
+                .stream()
+                .map(this::toHistoryItem)
+                .toList();
     }
 
     private AssessmentReportResponse toResponse(AssessmentResult entity) {
@@ -325,5 +347,21 @@ public class AssessmentService {
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("failed to deserialize report payload", exception);
         }
+    }
+
+    private ReportHistoryItem toHistoryItem(AssessmentResult entity) {
+        Map<String, Integer> scores = new LinkedHashMap<>();
+        scores.put("publicService", entity.getPublicServiceScore());
+        scores.put("postgraduate", entity.getPostgraduateScore());
+        scores.put("employment", entity.getEmploymentScore());
+        String recommendation = topTrack(scores, 0);
+        String secondaryRecommendation = topTrack(scores, 1);
+        return new ReportHistoryItem(
+                entity.getId(),
+                recommendation,
+                secondaryRecommendation,
+                buildSummaryHeadline(scores, recommendation, secondaryRecommendation),
+                entity.getCreatedAt() == null ? "" : entity.getCreatedAt().format(REPORT_TIME_FORMATTER)
+        );
     }
 }

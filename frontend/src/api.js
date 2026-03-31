@@ -5,8 +5,29 @@ const api = axios.create({
   timeout: 8000,
 });
 
-const lastReportStorageKey = 'career-compass-last-report-v2';
-const reportHistoryStorageKey = 'career-compass-report-history-v2';
+const anonymousLastReportStorageKey = 'career-compass-last-report-anonymous-v2';
+const anonymousReportHistoryStorageKey = 'career-compass-report-history-anonymous-v2';
+const authTokenStorageKey = 'career-compass-auth-token';
+const authUserStorageKey = 'career-compass-auth-user';
+const legacyLastReportStorageKey = 'career-compass-last-report-v2';
+const legacyReportHistoryStorageKey = 'career-compass-report-history-v2';
+
+function safeReadJson(key, fallback) {
+  try {
+    const value = localStorage.getItem(key);
+    return value ? JSON.parse(value) : fallback;
+  } catch (error) {
+    return fallback;
+  }
+}
+
+function safeReadString(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch (error) {
+    return null;
+  }
+}
 
 const mockContent = [
   {
@@ -58,21 +79,50 @@ const mockDashboard = {
 };
 
 function safeReadArray(key) {
-  try {
-    const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) : [];
-  } catch (error) {
-    return [];
-  }
+  return safeReadJson(key, []);
 }
 
 function safeWrite(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
-function persistReport(report) {
-  safeWrite(lastReportStorageKey, report);
-  const current = safeReadArray(reportHistoryStorageKey);
+function persistAuthSession(session) {
+  localStorage.setItem(authTokenStorageKey, session.token);
+  safeWrite(authUserStorageKey, session.user);
+}
+
+export function clearAuthSession() {
+  localStorage.removeItem(authTokenStorageKey);
+  localStorage.removeItem(authUserStorageKey);
+}
+
+export function clearLegacyReportCache() {
+  localStorage.removeItem(legacyLastReportStorageKey);
+  localStorage.removeItem(legacyReportHistoryStorageKey);
+}
+
+export function getStoredUser() {
+  return safeReadJson(authUserStorageKey, null);
+}
+
+export function hasStoredAuthToken() {
+  return Boolean(safeReadString(authTokenStorageKey));
+}
+
+api.interceptors.request.use((config) => {
+  const token = safeReadString(authTokenStorageKey);
+  if (token) {
+    config.headers = {
+      ...config.headers,
+      Authorization: `Bearer ${token}`,
+    };
+  }
+  return config;
+});
+
+function persistAnonymousReport(report) {
+  safeWrite(anonymousLastReportStorageKey, report);
+  const current = safeReadArray(anonymousReportHistoryStorageKey);
   const history = [
     {
       id: report.id,
@@ -81,10 +131,11 @@ function persistReport(report) {
       summaryHeadline: report.summaryHeadline,
       createdAt: report.createdAt,
       primaryScore: Math.max(...Object.values(report.scores || {})),
+      source: 'anonymous',
     },
     ...current.filter((item) => item.id !== report.id),
   ].slice(0, 8);
-  safeWrite(reportHistoryStorageKey, history);
+  safeWrite(anonymousReportHistoryStorageKey, history);
 }
 
 function topTrack(scores, index = 0) {
@@ -253,7 +304,7 @@ function buildMockReport(payload) {
     createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
   };
 
-  persistReport(report);
+  persistAnonymousReport(report);
   return report;
 }
 
@@ -312,7 +363,9 @@ export async function getDashboardData() {
 export async function submitAssessment(payload) {
   const response = await fallback(() => api.post('/api/assessment/submit', payload));
   if (response) {
-    persistReport(response.data.data);
+    if (!hasStoredAuthToken()) {
+      persistAnonymousReport(response.data.data);
+    }
     return response.data.data;
   }
   return buildMockReport(payload);
@@ -321,16 +374,53 @@ export async function submitAssessment(payload) {
 export async function getReport(reportId) {
   const response = await fallback(() => api.get(`/api/report/${reportId}`));
   if (response) {
-    persistReport(response.data.data);
+    if (!hasStoredAuthToken()) {
+      persistAnonymousReport(response.data.data);
+    }
     return response.data.data;
   }
 
-  const cached = localStorage.getItem(lastReportStorageKey);
+  if (hasStoredAuthToken()) {
+    return null;
+  }
+
+  const cached = localStorage.getItem(anonymousLastReportStorageKey);
   return cached ? JSON.parse(cached) : null;
 }
 
 export function getLocalReportHistory() {
-  return safeReadArray(reportHistoryStorageKey);
+  return safeReadArray(anonymousReportHistoryStorageKey);
+}
+
+export async function getReportHistory() {
+  const response = await api.get('/api/assessment/history');
+  return response.data.data;
+}
+
+export async function registerUser(payload) {
+  const response = await api.post('/api/auth/register', payload);
+  persistAuthSession(response.data.data);
+  return response.data.data;
+}
+
+export async function loginUser(payload) {
+  const response = await api.post('/api/auth/login', payload);
+  persistAuthSession(response.data.data);
+  return response.data.data;
+}
+
+export async function fetchCurrentUser() {
+  const response = await api.get('/api/auth/me');
+  safeWrite(authUserStorageKey, response.data.data);
+  return response.data.data;
+}
+
+export async function logoutUser() {
+  try {
+    await api.post('/api/auth/logout');
+  } finally {
+    clearAuthSession();
+  }
 }
 
 export async function getAdminSnapshot() {
