@@ -10,6 +10,7 @@ import {
   getContentList,
   getDashboardData,
   getHomeData,
+  getLocalReportHistory,
   getReport,
   submitAssessment,
 } from './api';
@@ -19,20 +20,37 @@ echarts.use([PieChart, LineChart, RadarChart, GridComponent, LegendComponent, Ra
 const tracks = {
   'public-service': {
     title: '考公规划',
-    accent: '稳态上岸',
-    description: '围绕公告、岗位条件、考试节奏与备考策略，帮学生看清投入产出。',
+    accent: '稳态路径',
+    description: '围绕考试节点、岗位限制、竞争强度和确定性，帮助用户判断是否要重仓考公。',
+    audience: ['看重稳定性', '能接受中长期准备', '愿意围绕岗位约束做选择'],
+    output: ['岗位条件解读', '时间线提醒', '备考策略与保底方案'],
   },
   postgraduate: {
     title: '考研规划',
-    accent: '深造判断',
-    description: '用院校层级、学术准备度和延迟就业成本，帮助学生评估深造是否值得。',
+    accent: '深造路径',
+    description: '围绕学术准备度、换赛道意愿和延迟就业成本，帮助用户判断深造是否值得。',
+    audience: ['有学术基础', '希望换赛道或提升学历', '愿意承担较长准备周期'],
+    output: ['院校层级判断', '科目可行性评估', '深造与就业并行策略'],
   },
   employment: {
     title: '就业规划',
-    accent: '机会转化',
-    description: '结合行业趋势、岗位要求和个人经历，把“想法”转成可执行的求职路径。',
+    accent: '落地路径',
+    description: '围绕岗位机会、实践经历和城市选择，把求职从想法转成节奏明确的执行方案。',
+    audience: ['希望尽快拿反馈', '已有一定实习或项目经历', '更看重现金流和成长速度'],
+    output: ['岗位池搭建', '求职节奏建议', 'offer 比较与保底策略'],
   },
 };
+
+const assessmentSliders = [
+  ['academicReadiness', '学术准备度'],
+  ['englishLevel', '英语水平'],
+  ['familyPressure', '家庭经济压力'],
+  ['cityFlexibility', '城市接受度'],
+  ['stabilityPreference', '稳定性偏好'],
+  ['incomePreference', '收入上限偏好'],
+  ['examTolerance', '长期备考承受力'],
+  ['internshipExperience', '实习经历强度'],
+];
 
 function App() {
   return (
@@ -41,8 +59,8 @@ function App() {
         <div className="brand">
           <span className="brand-mark">CC</span>
           <div>
-            <div className="brand-name">Career Compass</div>
-            <div className="brand-copy">应届生职业规划平台</div>
+            <div className="brand-name">Career Compass V2</div>
+            <div className="brand-copy">应届生职业决策辅助平台</div>
           </div>
         </div>
         <nav className="nav">
@@ -52,6 +70,7 @@ function App() {
           <NavLink to="/track/employment">就业</NavLink>
           <NavLink to="/assessment">职业评估</NavLink>
           <NavLink to="/dashboard">数据看板</NavLink>
+          <NavLink to="/history">报告历史</NavLink>
           <NavLink to="/admin">后台概览</NavLink>
         </nav>
       </header>
@@ -63,6 +82,7 @@ function App() {
           <Route path="/assessment" element={<AssessmentPage />} />
           <Route path="/report/:reportId" element={<ReportPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/history" element={<HistoryPage />} />
           <Route path="/admin" element={<AdminPage />} />
         </Routes>
       </main>
@@ -85,38 +105,60 @@ function HomePage() {
     <>
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">面向本科应届毕业生</p>
+          <p className="eyebrow">V2 决策引擎</p>
           <h1>{data.heroTitle}</h1>
           <p className="lead">{data.summary}</p>
           <div className="cta-row">
             <NavLink className="button primary" to="/assessment">
               开始职业评估
             </NavLink>
-            <NavLink className="button secondary" to="/dashboard">
-              查看趋势数据
+            <NavLink className="button secondary" to="/history">
+              查看历史报告
             </NavLink>
           </div>
         </div>
         <div className="hero-card">
-          <h3>产品定位</h3>
-          <p>{data.heroSubtitle}</p>
-          <div className="stat-grid">
-            {data.spotlightStats.map((item) => (
-              <article key={item.label}>
-                <strong>{item.value}</strong>
-                <span>{item.label}</span>
-              </article>
-            ))}
+          <h3>本轮升级重点</h3>
+          <div className="feature-list">
+            <div>
+              <strong>三路径对比</strong>
+              <span>不只给一个结论，同时给主推和备选方案。</span>
+            </div>
+            <div>
+              <strong>30 天计划</strong>
+              <span>把职业建议变成接下来 4 周能执行的动作。</span>
+            </div>
+            <div>
+              <strong>历史追踪</strong>
+              <span>支持回看最近报告，观察自己判断变化。</span>
+            </div>
           </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <SectionHead
+          title="如何使用这套 V2 能力"
+          description="先做决策，再看数据，最后进入执行。整个流程应该服务于取舍，而不是制造更多信息噪音。"
+        />
+        <div className="step-grid">
+          {[
+            { step: '01', title: '完成评估', detail: '系统基于偏好、能力和约束，计算三条路径的适配度。' },
+            { step: '02', title: '比较主备方案', detail: '重点看主推路径和备选路径的成本、周期、风险差异。' },
+            { step: '03', title: '进入 30 天行动', detail: '把建议变成四周计划，避免只看结果不推进。' },
+          ].map((item) => (
+            <article className="step-card" key={item.step}>
+              <span>{item.step}</span>
+              <h3>{item.title}</h3>
+              <p>{item.detail}</p>
+            </article>
+          ))}
         </div>
       </section>
 
       <section className="grid two">
         <div className="panel">
-          <div className="section-head">
-            <h2>三条主路径</h2>
-            <p>把抽象选择拆成可比较的投入、风险与回报。</p>
-          </div>
+          <SectionHead title="三条主路径" description="所有页面都围绕同一件事：帮助应届生做更低后悔概率的职业选择。" />
           <div className="track-grid">
             {Object.entries(tracks).map(([key, value]) => (
               <NavLink className="track-card" key={key} to={`/track/${key}`}>
@@ -129,10 +171,7 @@ function HomePage() {
         </div>
 
         <div className="panel">
-          <div className="section-head">
-            <h2>决策时间轴</h2>
-            <p>帮助学生预判高密度决策期，而不是被信息推着走。</p>
-          </div>
+          <SectionHead title="近期关键节点" description="不是所有时间点都该重仓同一路线，V2 更强调节奏管理和备用方案。" />
           <div className="timeline">
             {data.timeline.map((item) => (
               <div className="timeline-item" key={item.month}>
@@ -148,14 +187,11 @@ function HomePage() {
       </section>
 
       <section className="panel">
-        <div className="section-head">
-          <h2>最新权威资讯</h2>
-          <p>首版支持对接官方公开信息，并保留来源与时间戳。</p>
-        </div>
+        <SectionHead title="最近权威信息" description="V2 仍然坚持白名单信源和结构化展示，不走全网信息堆砌路线。" />
         <div className="content-list">
           {data.featuredContent.map((item) => (
             <article className="content-card" key={item.id}>
-              <div className="tag">{item.sourceName}</div>
+              <div className="tag">{item.sourceName || '官方来源'}</div>
               <h3>{item.title}</h3>
               <p>{item.summary}</p>
               <footer>{item.publishedAt}</footer>
@@ -178,21 +214,41 @@ function TrackPage() {
   const track = tracks[trackKey] || tracks.employment;
 
   return (
-    <section className="panel">
-      <div className="section-head">
+    <section className="grid two">
+      <div className="panel">
         <p className="eyebrow">{track.accent}</p>
         <h1>{track.title}</h1>
-        <p>{track.description}</p>
+        <p className="lead">{track.description}</p>
+        <div className="mini-section">
+          <h3>更适合谁</h3>
+          <ul className="bullet-list">
+            {track.audience.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="mini-section">
+          <h3>你会得到什么</h3>
+          <ul className="bullet-list">
+            {track.output.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
       </div>
-      <div className="content-list">
-        {items.map((item) => (
-          <article className="content-card" key={item.id}>
-            <div className="tag">{item.sourceName}</div>
-            <h3>{item.title}</h3>
-            <p>{item.summary}</p>
-            <footer>{item.publishedAt}</footer>
-          </article>
-        ))}
+
+      <div className="panel">
+        <SectionHead title="相关信息" description="当前内容仍然是演示级别，但已经保持了来源、时间和路径分类的一致性。" />
+        <div className="content-list">
+          {items.map((item) => (
+            <article className="content-card" key={item.id}>
+              <div className="tag">{item.sourceName || '官方来源'}</div>
+              <h3>{item.title}</h3>
+              <p>{item.summary}</p>
+              <footer>{item.publishedAt}</footer>
+            </article>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -214,17 +270,6 @@ function AssessmentPage() {
     internshipExperience: 2,
   });
 
-  const fields = [
-    ['academicReadiness', '学术准备度'],
-    ['englishLevel', '英语水平'],
-    ['familyPressure', '家庭经济压力'],
-    ['cityFlexibility', '城市接受度'],
-    ['stabilityPreference', '稳定性偏好'],
-    ['incomePreference', '收入上限偏好'],
-    ['examTolerance', '长期备考承受力'],
-    ['internshipExperience', '实习经历强度'],
-  ];
-
   async function handleSubmit(event) {
     event.preventDefault();
     setSubmitting(true);
@@ -233,57 +278,69 @@ function AssessmentPage() {
   }
 
   return (
-    <section className="panel">
-      <div className="section-head">
-        <p className="eyebrow">轻量评估</p>
-        <h1>职业规划问卷</h1>
-        <p>首版采用 10 项结构化信息做规则评分，再生成解释型报告。</p>
+    <section className="grid assessment-layout">
+      <div className="panel">
+        <SectionHead title="职业评估 V2" description="评估不再只输出一个结论，而是输出主推路径、备选路径、三路径对比和 30 天行动计划。" />
+        <form className="assessment-form" onSubmit={handleSubmit}>
+          <label>
+            <span>专业大类</span>
+            <select value={form.majorCategory} onChange={(event) => setForm({ ...form, majorCategory: event.target.value })}>
+              <option>工学</option>
+              <option>管理学</option>
+              <option>文学</option>
+              <option>法学</option>
+              <option>理学</option>
+            </select>
+          </label>
+
+          <label>
+            <span>学校层级</span>
+            <select value={form.schoolTier} onChange={(event) => setForm({ ...form, schoolTier: event.target.value })}>
+              <option>985/211</option>
+              <option>普通本科</option>
+              <option>民办本科</option>
+            </select>
+          </label>
+
+          {assessmentSliders.map(([key, label]) => (
+            <label key={key}>
+              <span>
+                {label}
+                <strong>{form[key]}</strong>
+              </span>
+              <input
+                type="range"
+                min="1"
+                max="5"
+                value={form[key]}
+                onChange={(event) => setForm({ ...form, [key]: Number(event.target.value) })}
+              />
+            </label>
+          ))}
+
+          <button className="button primary" type="submit" disabled={submitting}>
+            {submitting ? '生成中...' : '生成 V2 报告'}
+          </button>
+        </form>
       </div>
 
-      <form className="assessment-form" onSubmit={handleSubmit}>
-        <label>
-          <span>专业大类</span>
-          <select
-            value={form.majorCategory}
-            onChange={(event) => setForm({ ...form, majorCategory: event.target.value })}
-          >
-            <option>工学</option>
-            <option>管理学</option>
-            <option>文学</option>
-            <option>法学</option>
-            <option>理学</option>
-          </select>
-        </label>
-
-        <label>
-          <span>学校层级</span>
-          <select value={form.schoolTier} onChange={(event) => setForm({ ...form, schoolTier: event.target.value })}>
-            <option>985/211</option>
-            <option>普通本科</option>
-            <option>民办本科</option>
-          </select>
-        </label>
-
-        {fields.map(([key, label]) => (
-          <label key={key}>
-            <span>
-              {label}
-              <strong>{form[key]}</strong>
-            </span>
-            <input
-              type="range"
-              min="1"
-              max="5"
-              value={form[key]}
-              onChange={(event) => setForm({ ...form, [key]: Number(event.target.value) })}
-            />
-          </label>
-        ))}
-
-        <button className="button primary" type="submit" disabled={submitting}>
-          {submitting ? '生成中...' : '生成报告'}
-        </button>
-      </form>
+      <div className="panel">
+        <SectionHead title="你将得到什么" description="这套结果不是一句建议，而是一套决策辅助包。" />
+        <div className="feature-list">
+          <div>
+            <strong>主推 + 备选</strong>
+            <span>系统会告诉你当前主线应该押哪条，同时保留哪条做风险对冲。</span>
+          </div>
+          <div>
+            <strong>三路径卡片对比</strong>
+            <span>每条路径都给出匹配度、投入、周期、风险和适合理由。</span>
+          </div>
+          <div>
+            <strong>30 天行动计划</strong>
+            <span>结果会直接拆成四周任务，而不是停在“建议”层面。</span>
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
@@ -291,20 +348,21 @@ function AssessmentPage() {
 function ReportPage() {
   const { reportId } = useParams();
   const [report, setReport] = useState(null);
+  const [history, setHistory] = useState([]);
 
   useEffect(() => {
     getReport(reportId).then(setReport);
+    setHistory(getLocalReportHistory());
   }, [reportId]);
 
   const chartOption = useMemo(() => {
     if (!report) {
       return {};
     }
-
     return {
       tooltip: {},
       radar: {
-        radius: '60%',
+        radius: '64%',
         indicator: [
           { name: '考公', max: 100 },
           { name: '考研', max: 100 },
@@ -316,12 +374,8 @@ function ReportPage() {
           type: 'radar',
           data: [
             {
-              value: [
-                report.scores.publicService,
-                report.scores.postgraduate,
-                report.scores.employment,
-              ],
-              areaStyle: { color: 'rgba(241, 123, 80, 0.24)' },
+              value: [report.scores.publicService, report.scores.postgraduate, report.scores.employment],
+              areaStyle: { color: 'rgba(241, 123, 80, 0.22)' },
               lineStyle: { color: '#f17b50' },
             },
           ],
@@ -331,40 +385,147 @@ function ReportPage() {
   }, [report]);
 
   if (!report) {
-    return <section className="panel">正在生成或加载报告...</section>;
+    return <section className="panel">正在加载 V2 报告...</section>;
   }
 
   return (
-    <section className="grid two">
-      <div className="panel">
-        <p className="eyebrow">推荐结果</p>
-        <h1>{report.recommendation}</h1>
-        <p className="lead">{report.narrative}</p>
-        <ReactEChartsCore echarts={echarts} option={chartOption} style={{ height: 320 }} />
-      </div>
-
-      <div className="panel">
-        <div className="section-head">
-          <h2>关键判断依据</h2>
-          <p>结果来自规则评分，不把生成式文本当作决策源头。</p>
+    <>
+      <section className="grid report-hero">
+        <div className="panel">
+          <p className="eyebrow">主推路径</p>
+          <h1>{report.recommendation}</h1>
+          <p className="lead">{report.summaryHeadline}</p>
+          <div className="dual-recommendation">
+            <div>
+              <span>主线</span>
+              <strong>{report.recommendation}</strong>
+            </div>
+            <div>
+              <span>备选</span>
+              <strong>{report.secondaryRecommendation}</strong>
+            </div>
+            <div>
+              <span>生成时间</span>
+              <strong>{report.createdAt}</strong>
+            </div>
+          </div>
+          <p className="report-narrative">{report.narrative}</p>
         </div>
-        <ul className="bullet-list">
-          {report.reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
 
-        <div className="section-head">
-          <h2>下一步行动</h2>
-          <p>把建议变成未来 2 到 6 周内可以执行的动作。</p>
+        <div className="panel">
+          <SectionHead title="三路径分数" description="这张图适合快速看差距，但真正的决策仍然要结合下方的路径卡片和行动计划。" />
+          <ReactEChartsCore echarts={echarts} option={chartOption} style={{ height: 320 }} />
         </div>
-        <ul className="bullet-list">
-          {report.actionPlan.map((item) => (
-            <li key={item}>{item}</li>
+      </section>
+
+      <section className="panel">
+        <SectionHead title="三路径对比" description="V2 的核心不再是只给一个答案，而是把三条路摆出来进行比较。" />
+        <div className="comparison-grid">
+          {report.comparisonCards.map((card) => (
+            <article className={`comparison-card ${report.recommendation.startsWith(card.label) ? 'is-primary' : ''}`} key={card.key}>
+              <div className="comparison-head">
+                <div>
+                  <span className="tag">{card.matchLevel}</span>
+                  <h3>{card.label}</h3>
+                </div>
+                <strong>{card.score}</strong>
+              </div>
+              <p>{card.fitSummary}</p>
+              <div className="metric-grid">
+                <Metric label="投入" value={card.effortLevel} />
+                <Metric label="周期" value={card.cycleLabel} />
+                <Metric label="确定性" value={card.certaintyLabel} />
+                <Metric label="上限" value={card.upsideLabel} />
+                <Metric label="城市自由度" value={card.cityFreedomLabel} />
+              </div>
+              <div className="comparison-columns">
+                <div>
+                  <h4>更适合</h4>
+                  <ul className="bullet-list compact">
+                    {card.strengths.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <h4>要注意</h4>
+                  <ul className="bullet-list compact">
+                    {card.cautions.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </article>
           ))}
-        </ul>
-      </div>
-    </section>
+        </div>
+      </section>
+
+      <section className="grid two">
+        <div className="panel">
+          <SectionHead title="关键判断依据" description="这些内容来自规则评分，不是让 AI 直接替你做决定。" />
+          <ul className="bullet-list">
+            {report.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+
+          <SectionHead title="立即动作" description="这部分更适合今天就开始执行。" />
+          <ul className="bullet-list">
+            {report.actionPlan.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="panel">
+          <SectionHead title="关键节点" description="如果这三个节点都推进不了，说明当前主线需要重新评估。" />
+          <ul className="milestone-list">
+            {report.nextMilestones.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section className="grid report-bottom">
+        <div className="panel">
+          <SectionHead title="30 天行动计划" description="把结果落成未来 4 周的执行节奏，比一句“建议你考研”更有用。" />
+          <div className="week-grid">
+            {report.monthlyPlan.map((week) => (
+              <article className="week-card" key={week.week}>
+                <span>{week.week}</span>
+                <h3>{week.focus}</h3>
+                <ul className="bullet-list compact">
+                  {week.tasks.map((task) => (
+                    <li key={task}>{task}</li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        </div>
+
+        <div className="panel">
+          <SectionHead title="最近报告" description="匿名模式下，最近报告保存在当前浏览器本地，适合回看你的判断变化。" />
+          <div className="history-list">
+            {history.length === 0 ? (
+              <div className="note-panel">还没有历史报告。先完成一次职业评估。</div>
+            ) : (
+              history.map((item) => (
+                <NavLink className="history-card" key={item.id} to={`/report/${item.id}`}>
+                  <div>
+                    <strong>{item.recommendation}</strong>
+                    <p>{item.summaryHeadline}</p>
+                  </div>
+                  <span>{item.createdAt}</span>
+                </NavLink>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
+    </>
   );
 }
 
@@ -376,10 +537,7 @@ function DashboardPage() {
   }, []);
 
   const pieOption = useMemo(() => {
-    if (!data) {
-      return {};
-    }
-
+    if (!data) return {};
     return {
       tooltip: { trigger: 'item' },
       series: [
@@ -394,10 +552,7 @@ function DashboardPage() {
   }, [data]);
 
   const lineOption = useMemo(() => {
-    if (!data) {
-      return {};
-    }
-
+    if (!data) return {};
     return {
       tooltip: { trigger: 'axis' },
       legend: { textStyle: { color: '#f6efe3' } },
@@ -446,13 +601,39 @@ function DashboardPage() {
       </section>
 
       <section className="panel">
-        <div className="section-head">
-          <h2>近年趋势对比</h2>
-          <p>首版先按全国口径展示，后续可扩展到专业或省份维度。</p>
-        </div>
+        <SectionHead title="近年趋势对比" description="V2 仍然坚持数据看板只是辅助视角，不把趋势图包装成因果结论。" />
         <ReactEChartsCore echarts={echarts} option={lineOption} style={{ height: 360 }} />
       </section>
     </>
+  );
+}
+
+function HistoryPage() {
+  const [history, setHistory] = useState([]);
+
+  useEffect(() => {
+    setHistory(getLocalReportHistory());
+  }, []);
+
+  return (
+    <section className="panel">
+      <SectionHead title="报告历史" description="当前为匿名模式，因此历史报告仅保存在当前浏览器。后续如果接入账号体系，可以升级为跨设备同步。" />
+      <div className="history-list">
+        {history.length === 0 ? (
+          <div className="note-panel">还没有历史报告。先去完成一次职业评估。</div>
+        ) : (
+          history.map((item) => (
+            <NavLink className="history-card" key={item.id} to={`/report/${item.id}`}>
+              <div>
+                <strong>{item.recommendation}</strong>
+                <p>{item.summaryHeadline}</p>
+              </div>
+              <span>{item.createdAt}</span>
+            </NavLink>
+          ))
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -469,12 +650,7 @@ function AdminPage() {
 
   return (
     <section className="panel">
-      <div className="section-head">
-        <p className="eyebrow">管理端预览</p>
-        <h1>内容、规则与图表快照</h1>
-        <p>这里保留了首版后台入口，方便后续接入权限和管理流程。</p>
-      </div>
-
+      <SectionHead title="后台概览" description="V2 仍然保留轻量后台接口。下一阶段适合补真正的后台管理页面和数据来源审核流。" />
       <div className="stat-grid">
         <article>
           <strong>{snapshot.contentCount}</strong>
@@ -489,9 +665,26 @@ function AdminPage() {
           <span>推荐规则</span>
         </article>
       </div>
-
       <div className="note-panel">{snapshot.note}</div>
     </section>
+  );
+}
+
+function SectionHead({ title, description }) {
+  return (
+    <div className="section-head">
+      <h2>{title}</h2>
+      <p>{description}</p>
+    </div>
+  );
+}
+
+function Metric({ label, value }) {
+  return (
+    <div className="metric-pill">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
   );
 }
 
