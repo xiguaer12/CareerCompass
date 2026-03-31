@@ -5,6 +5,9 @@ const api = axios.create({
   timeout: 8000,
 });
 
+const lastReportStorageKey = 'career-compass-last-report-v2';
+const reportHistoryStorageKey = 'career-compass-report-history-v2';
+
 const mockContent = [
   {
     id: 1,
@@ -19,7 +22,7 @@ const mockContent = [
     track: 'postgraduate',
     title: '考研复试与调剂节奏建议',
     summary: '帮助应届生平衡准备时间与就业备选方案。',
-    sourceName: '教育部阳光高考平台',
+    sourceName: '中国研究生招生信息网',
     publishedAt: '2026-02-26',
   },
   {
@@ -40,7 +43,7 @@ const mockDashboard = {
       { label: '考研', value: 24 },
       { label: '就业', value: 47 },
     ],
-    sourceNote: '示例数据，实际应以官方公开报告与高校就业质量报告为准。',
+    sourceNote: '示例数据，正式版本应以官方公开报告和高校就业质量报告为准。',
   },
   trend: {
     years: ['2022', '2023', '2024', '2025', '2026'],
@@ -54,59 +57,203 @@ const mockDashboard = {
   },
 };
 
-const assessmentStorageKey = 'career-compass-last-report';
+function safeReadArray(key) {
+  try {
+    const value = localStorage.getItem(key);
+    return value ? JSON.parse(value) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function safeWrite(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+function persistReport(report) {
+  safeWrite(lastReportStorageKey, report);
+  const current = safeReadArray(reportHistoryStorageKey);
+  const history = [
+    {
+      id: report.id,
+      recommendation: report.recommendation,
+      secondaryRecommendation: report.secondaryRecommendation,
+      summaryHeadline: report.summaryHeadline,
+      createdAt: report.createdAt,
+      primaryScore: Math.max(...Object.values(report.scores || {})),
+    },
+    ...current.filter((item) => item.id !== report.id),
+  ].slice(0, 8);
+  safeWrite(reportHistoryStorageKey, history);
+}
+
+function topTrack(scores, index = 0) {
+  const labels = {
+    publicService: '考公优先',
+    postgraduate: '考研优先',
+    employment: '就业优先',
+  };
+  return labels[Object.entries(scores).sort((a, b) => b[1] - a[1])[index][0]];
+}
+
+function buildMonthlyPlan(primary, secondary) {
+  const planMap = {
+    考公优先: [
+      { week: '第 1 周', focus: '锁定目标与约束', tasks: ['确定目标省份和岗位大类', '核对进面分与竞争度', `确认备选路线：${secondary}`] },
+      { week: '第 2 周', focus: '建立备考底盘', tasks: ['配置行测申论题库', '设定每周学习节奏', '完成第一次摸底测试'] },
+      { week: '第 3 周', focus: '开始密集训练', tasks: ['按模块刷题并记录错因', '整理申论素材卡片', '保留一个就业保底方案'] },
+      { week: '第 4 周', focus: '复盘与纠偏', tasks: ['复盘分数变化', '缩窄岗位范围', '决定下一阶段投入强度'] },
+    ],
+    考研优先: [
+      { week: '第 1 周', focus: '缩窄目标范围', tasks: ['把目标学校缩到 3 个层级', '确认考试科目与参考书', `确认备选路线：${secondary}`] },
+      { week: '第 2 周', focus: '验证可行性', tasks: ['完成数学或专业课摸底', '评估英语短板', '判断是否需要额外辅导'] },
+      { week: '第 3 周', focus: '建立周节奏', tasks: ['拆分每日学习任务', '搭建错题与知识框架', '保留春招信息接收通道'] },
+      { week: '第 4 周', focus: '评估是否重仓', tasks: ['复盘学习效率', '调整学校目标', '明确下一阶段投入强度'] },
+    ],
+    就业优先: [
+      { week: '第 1 周', focus: '搭建求职底盘', tasks: ['明确城市、行业、岗位筛选条件', '更新简历和项目表达', `确认备选路线：${secondary}`] },
+      { week: '第 2 周', focus: '扩大有效投递', tasks: ['建立岗位池并分优先级', '完成首批精准投递', '准备通用面试素材'] },
+      { week: '第 3 周', focus: '面试反馈闭环', tasks: ['跟进投递与内推', '复盘面试问题', '补齐岗位对应能力短板'] },
+      { week: '第 4 周', focus: '形成 offer 判断', tasks: ['比较 offer 质量和城市成本', '保留一个更稳的保底岗位', '决定是否同步准备考试路线'] },
+    ],
+  };
+  return planMap[primary];
+}
+
+function buildMilestones(primary) {
+  const milestoneMap = {
+    考公优先: ['7 天内完成岗位筛选清单', '14 天内完成第一次全真测试', '30 天内决定是否继续重仓考公'],
+    考研优先: ['7 天内明确学校层级', '14 天内完成核心科目摸底', '30 天内决定正式备考方案'],
+    就业优先: ['7 天内完成简历更新', '14 天内形成首批有效投递', '30 天内形成第一轮面试反馈'],
+  };
+  return milestoneMap[primary];
+}
+
+function matchLevel(score) {
+  if (score >= 90) return '高匹配';
+  if (score >= 78) return '中高匹配';
+  if (score >= 65) return '中等匹配';
+  return '需谨慎';
+}
+
+function buildComparisonCards(payload, scores) {
+  return [
+    {
+      key: 'publicService',
+      label: '考公',
+      score: scores.publicService,
+      matchLevel: matchLevel(scores.publicService),
+      fitSummary:
+        payload.stabilityPreference >= 4
+          ? '你对确定性和稳定性的偏好较强，适合把公职体系作为稳态选择。'
+          : '如果你更看重确定性，考公是一条可评估的路线。',
+      effortLevel: payload.examTolerance >= 4 ? '中高投入' : '中等投入',
+      cycleLabel: '6-12 个月',
+      certaintyLabel: '较高',
+      upsideLabel: '中等',
+      cityFreedomLabel: payload.cityFlexibility >= 4 ? '中等' : '偏低',
+      strengths: ['确定性更强', '路径标准化程度高', '适合稳定偏好用户'],
+      cautions: ['竞争激烈', '准备周期长', '地域限制较明显'],
+    },
+    {
+      key: 'postgraduate',
+      label: '考研',
+      score: scores.postgraduate,
+      matchLevel: matchLevel(scores.postgraduate),
+      fitSummary:
+        payload.academicReadiness >= 4
+          ? '你的学术准备度较强，读研能放大专业优势。'
+          : '如果想换赛道或补学历，考研仍然是一条值得评估的路线。',
+      effortLevel: '高投入',
+      cycleLabel: '8-18 个月',
+      certaintyLabel: '中等',
+      upsideLabel: '中高',
+      cityFreedomLabel: '中等',
+      strengths: ['学历提升明显', '适合继续深造或换赛道', '长期收益可能更高'],
+      cautions: ['延迟就业成本明显', '复试与调剂不确定性较高', '需要持续学习投入'],
+    },
+    {
+      key: 'employment',
+      label: '就业',
+      score: scores.employment,
+      matchLevel: matchLevel(scores.employment),
+      fitSummary:
+        payload.internshipExperience >= 3
+          ? '你的实践经历能够更快转化成岗位机会。'
+          : '如果你希望尽快拿到市场反馈，就业是回报最快的路线。',
+      effortLevel: '中等投入',
+      cycleLabel: '1-4 个月',
+      certaintyLabel: '中等',
+      upsideLabel: payload.incomePreference >= 4 ? '高' : '中高',
+      cityFreedomLabel: payload.cityFlexibility >= 4 ? '较高' : '中等',
+      strengths: ['反馈周期最短', '收入兑现更快', '可先就业再做二次选择'],
+      cautions: ['岗位质量波动大', '窗口期明显', '需要持续迭代简历和面试能力'],
+    },
+  ];
+}
 
 function buildMockReport(payload) {
   const scores = {
     publicService:
-      45 +
-      payload.stabilityPreference * 8 +
-      payload.familyPressure * 3 -
-      payload.incomePreference * 2,
+      35 +
+      payload.stabilityPreference * 10 +
+      payload.familyPressure * 4 +
+      payload.englishLevel * 2 -
+      payload.incomePreference * 2 +
+      (payload.schoolTier === '985/211' ? 4 : 1),
     postgraduate:
-      40 +
-      payload.academicReadiness * 9 +
-      payload.examTolerance * 4 -
+      32 +
+      payload.academicReadiness * 11 +
+      payload.englishLevel * 6 +
+      payload.examTolerance * 6 -
       payload.familyPressure * 2,
     employment:
-      42 +
-      payload.internshipExperience * 10 +
-      payload.incomePreference * 6 +
-      payload.cityFlexibility * 4,
+      34 +
+      payload.internshipExperience * 11 +
+      payload.incomePreference * 7 +
+      payload.cityFlexibility * 4 +
+      (['工学', '理学'].includes(payload.majorCategory) ? 6 : payload.majorCategory === '管理学' ? 4 : 2),
   };
 
   const normalized = Object.fromEntries(
     Object.entries(scores).map(([key, value]) => [key, Math.min(Math.max(value, 0), 100)]),
   );
 
-  const topTrack = Object.entries(normalized).sort((a, b) => b[1] - a[1])[0][0];
-  const labels = {
-    publicService: '考公优先',
-    postgraduate: '考研优先',
-    employment: '就业优先',
-  };
-
+  const recommendation = topTrack(normalized, 0);
+  const secondaryRecommendation = topTrack(normalized, 1);
   const reasons = [
-    payload.stabilityPreference >= 4 ? '你对稳定性的偏好较高。' : '你对稳定性的要求没有压倒性优势。',
-    payload.internshipExperience >= 3 ? '你已有一定实习经历，能更快切入就业市场。' : '你的实践经历还有补强空间。',
-    payload.academicReadiness >= 4 ? '你的学术准备度较强，继续深造具备现实基础。' : '你的学术准备度适合务实决策。',
+    payload.stabilityPreference >= 4 ? '你对确定性和稳定性的偏好较高。' : '你对稳定性的要求是中性偏理性的。',
+    payload.academicReadiness >= 4 ? '你的学术准备度较强，继续深造有现实基础。' : '你的学术准备度更适合先做结果导向的选择。',
+    payload.internshipExperience >= 3 ? '你已有一定实践经历，就业转化会更顺手。' : '你的实践经历还有补强空间，需要留出补位时间。',
+    `当前更适合把“${recommendation}”作为主线，把“${secondaryRecommendation}”作为备选方案。`,
   ];
 
   const report = {
     id: Date.now(),
-    recommendation: labels[topTrack],
+    recommendation,
+    secondaryRecommendation,
+    summaryHeadline:
+      Math.abs(normalized.publicService - normalized.postgraduate) <= 6 ||
+      Math.abs(normalized.postgraduate - normalized.employment) <= 6
+        ? `你的三条路径分数接近，建议把“${recommendation}”作为主线，同时保留“${secondaryRecommendation}”做风险对冲。`
+        : `当前最清晰的主线是“${recommendation}”，次优路径为“${secondaryRecommendation}”。`,
     scores: normalized,
     reasons,
     actionPlan: {
-      publicService: ['锁定目标省份与岗位类型', '建立 90 天行测申论计划', '同步准备一个就业保底方案'],
-      postgraduate: ['先缩小到 3 个目标院校层级', '在 6 周内验证数学/专业课可行性', '保留春招信息接收通道'],
-      employment: ['按城市和行业做岗位池', '补齐简历和作品集', '把秋招前的实习转为正式 offer'],
-    }[topTrack],
+      考公优先: ['锁定目标省份与岗位类型', '建立 90 天行测申论节奏', '同步保留一个就业保底方案'],
+      考研优先: ['把目标学校缩到 3 个层级', '优先验证数学和专业课可行性', '保留春招和实习投递通道'],
+      就业优先: ['建立岗位池并按城市分层', '完善简历、作品集和自我介绍', '尽量把近期实习转成正式 offer'],
+    }[recommendation],
+    comparisonCards: buildComparisonCards(payload, normalized),
+    monthlyPlan: buildMonthlyPlan(recommendation, secondaryRecommendation),
+    nextMilestones: buildMilestones(recommendation),
     narrative:
-      '这份报告采用规则评分与解释生成结合的方式，先根据你的基本信息完成三方向评分，再输出更可执行的规划建议。首版结果强调可解释和可执行，不把模型输出包装成绝对结论。',
+      `系统先基于问卷完成结构化评分，再生成解释性总结。当前主推方向为“${recommendation}”，备选方向为“${secondaryRecommendation}”。` +
+      ' 这份结果适合用于做路径取舍和行动规划，不适合作为唯一决策依据。',
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
   };
 
-  localStorage.setItem(assessmentStorageKey, JSON.stringify(report));
+  persistReport(report);
   return report;
 }
 
@@ -125,20 +272,19 @@ export async function getHomeData() {
   }
 
   return {
-    heroTitle: 'Career Compass',
-    heroSubtitle: '面向本科应届生的职业路径规划平台',
-    summary:
-      '用权威信息、结构化问卷和可解释报告，帮助学生在考公、考研和就业之间做出更稳的选择。',
+    heroTitle: 'Career Compass V2',
+    heroSubtitle: '面向本科应届生的职业决策辅助平台',
+    summary: '从“给一个结论”升级到“给三路径对比、30 天计划和备选方案”。',
     spotlightStats: [
-      { label: '重点模块', value: '3 大路径' },
-      { label: '问卷长度', value: '10 题' },
+      { label: '核心路径', value: '3 条' },
+      { label: '决策视角', value: '对比 + 计划' },
       { label: '数据更新', value: '按月' },
     ],
     featuredContent: mockContent,
     timeline: [
-      { month: '3 月', title: '春招与调剂并行', detail: '学生需要同时保留就业与升学备选。' },
-      { month: '6 月', title: '毕业节点决策', detail: '适合根据结果做最终去向确认。' },
-      { month: '10 月', title: '秋招与国考报名', detail: '高密度决策期，要控制信息焦虑。' },
+      { month: '3 月', title: '春招与调剂并行', detail: '适合先保留双路径，避免过早单押。' },
+      { month: '6 月', title: '毕业节点决策', detail: '适合根据阶段结果收缩主线。' },
+      { month: '10 月', title: '秋招与国考报名', detail: '需要同时管理求职和备考节奏。' },
     ],
   };
 }
@@ -166,6 +312,7 @@ export async function getDashboardData() {
 export async function submitAssessment(payload) {
   const response = await fallback(() => api.post('/api/assessment/submit', payload));
   if (response) {
+    persistReport(response.data.data);
     return response.data.data;
   }
   return buildMockReport(payload);
@@ -174,26 +321,30 @@ export async function submitAssessment(payload) {
 export async function getReport(reportId) {
   const response = await fallback(() => api.get(`/api/report/${reportId}`));
   if (response) {
+    persistReport(response.data.data);
     return response.data.data;
   }
 
-  const cached = localStorage.getItem(assessmentStorageKey);
+  const cached = localStorage.getItem(lastReportStorageKey);
   return cached ? JSON.parse(cached) : null;
+}
+
+export function getLocalReportHistory() {
+  return safeReadArray(reportHistoryStorageKey);
 }
 
 export async function getAdminSnapshot() {
   const response = await fallback(() =>
-    api.get('/api/home').then((result) => ({
+    api.get('/api/home').then(() => ({
       data: {
         data: {
           contentCount: mockContent.length,
           sourceCount: 3,
           ruleCount: 1,
-          note: '后台模块已预留，首版建议先接入内容录入、规则配置与图表快照维护。',
+          note: 'V2 已把产品重心从单次测评升级为三路径对比、30 天行动计划和历史回看。',
         },
       },
     })),
   );
   return response.data.data;
 }
-

@@ -16,12 +16,12 @@ public class HomeService {
 
     public Map<String, Object> buildHomePayload() {
         return Map.of(
-                "heroTitle", "Career Compass",
-                "heroSubtitle", "面向本科应届生的职业路径规划平台",
-                "summary", "用权威信息、结构化问卷和可解释报告，帮助学生在考公、考研和就业之间做出更稳的选择。",
+                "heroTitle", "Career Compass V2",
+                "heroSubtitle", "面向本科应届生的职业决策辅助平台",
+                "summary", "从单次测评升级为三路径对比、主备方案判断和 30 天行动计划。",
                 "spotlightStats", List.of(
                         Map.of("label", "重点模块", "value", "3 大路径"),
-                        Map.of("label", "问卷长度", "value", "10 题"),
+                        Map.of("label", "评估视角", "value", "对比 + 计划"),
                         Map.of("label", "数据更新", "value", "按月")
                 ),
                 "featuredContent", contentService.featured(),
